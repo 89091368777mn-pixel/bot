@@ -30,6 +30,7 @@ from aiogram.types import (
     KeyboardButton,
     Message,
     ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
 )
 from certificate import generate_certificate
 from calendar_utils import (
@@ -520,25 +521,7 @@ async def get_free_slots(date: str, duration_min: int) -> list[str]:
 
 def main_menu_kb() -> ReplyKeyboardMarkup:
     builder = ReplyKeyboardBuilder()
-    builder.row(KeyboardButton(text="🌌 Future 2030"))
-    builder.row(KeyboardButton(text="📅 Записаться"))
-    builder.row(
-        KeyboardButton(text="🎁 5 признаков"),
-        KeyboardButton(text="🧘 Упражнения для шеи"),
-    )
-    builder.row(KeyboardButton(text="🔥 Бизнес-баня"))
-    builder.row(
-        KeyboardButton(text="👤 Обо мне"),
-        KeyboardButton(text="💅 Услуги и цены"),
-    )
-    builder.row(
-        KeyboardButton(text="🎟 Сертификат"),
-        KeyboardButton(text="⭐ Отзывы"),
-    )
-    builder.row(
-        KeyboardButton(text="📋 Мои записи"),
-        KeyboardButton(text="ℹ️ Контакты"),
-    )
+    builder.row(KeyboardButton(text="🌌 Future 2030"), KeyboardButton(text="📅 Записаться"))
     return builder.as_markup(resize_keyboard=True)
 
 
@@ -648,6 +631,8 @@ FUTURE_LEVELS = ["Пробуждение", "Баланс", "Ритм", "Энер
 FUTURE_PRACTICES = {
     "calm": "Я разрешаю себе не торопиться. Мне не нужно решать всё сразу. Я могу выбирать один посильный шаг, отдыхать и обращаться за поддержкой. Я замечаю опору под ногами и возвращаю внимание к настоящему.",
     "confidence": "Моя ценность не зависит от идеального результата. Я могу ошибаться, учиться и двигаться в своём темпе. Я вправе говорить о своих потребностях и уважать границы других людей.",
+    "family": "Я могу с уважением относиться к истории своей семьи, не повторяя каждый её сценарий. Я вправе выбирать собственный путь, сохранять близость там, где это безопасно, и устанавливать границы. Моё будущее складывается из моих сегодняшних решений.",
+    "fear": "Я замечаю страх и позволяю себе двигаться небольшими шагами. Мне не нужно заставлять себя быть бесстрашным. Я могу искать поддержку, проверять факты и выбирать то, что сейчас безопасно.",
     "relations": "Я могу строить отношения на уважении, взаимности и свободе выбора. Мне не нужно заслуживать любовь отказом от себя. Я могу слышать другого человека и оставаться верным своим ценностям.",
 }
 
@@ -665,11 +650,13 @@ async def future_admin(message: Message):
 
 def future_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="⚡ Мой маршрут за 60 секунд", callback_data="future:map")],
-        [InlineKeyboardButton(text="🎮 Future Quest", callback_data="future:quest"), InlineKeyboardButton(text="🎁 Пригласить друга", callback_data="future:share")],
+        [InlineKeyboardButton(text="⚡ Подобрать свой маршрут", callback_data="future:map")],
+        [InlineKeyboardButton(text="🎮 Future Quest", callback_data="future:quest"), InlineKeyboardButton(text="🎁 Другу", callback_data="future:share")],
         [InlineKeyboardButton(text="👤 Future ID", callback_data="future:id"), InlineKeyboardButton(text="🌿 Нейрофабулы", callback_data="future:audio")],
         [InlineKeyboardButton(text="📅 Первая встреча · 5 000 ₽", url=DIKIDI_FIRST)],
-        [InlineKeyboardButton(text="💎 Услуги и цены", callback_data="show_services")],
+        [InlineKeyboardButton(text="💎 Услуги и цены", callback_data="show_services"), InlineKeyboardButton(text="🌐 Сайт", url=WEBSITE)],
+        [InlineKeyboardButton(text="📅 Все услуги и запись", url="https://dikidi.ru/1237678")],
+        *([[InlineKeyboardButton(text="✨ Нейропрошивка · 15 мин · 990 ₽", url="https://dkd.su/1237678/s/24164313")]] if datetime.now(timezone(timedelta(hours=3))).date().isoformat() <= "2026-12-31" else []),
     ])
 
 @router.message(F.text == "🌌 Future 2030")
@@ -677,7 +664,7 @@ def future_keyboard():
 async def future_home(message: Message, state: FSMContext):
     await state.clear()
     await future_register(message.from_user.id)
-    await message.answer("🌌 MASSAGE FUTURE • 2030\n\nТВОЁ ТЕЛО. ТВОЁ БУДУЩЕЕ.\n\nНайди свой следующий шаг к свободе движений.\nМихаил Новоселов · Сочи · практика с 2000 года", reply_markup=main_menu_kb())
+    await message.answer("🌌 MASSAGE FUTURE • 2030\n\nТВОЁ ТЕЛО. ТВОЁ БУДУЩЕЕ.\n\nНайди свой следующий шаг к свободе движений.\nМихаил Новоселов · Сочи · практика с 2000 года", reply_markup=ReplyKeyboardRemove())
     await message.answer("◈ ВЫБЕРИ СВОЙ МАРШРУТ", reply_markup=future_keyboard())
 
 @router.callback_query(F.data.startswith("future:"))
@@ -686,7 +673,9 @@ async def future_action(event: CallbackQuery, state: FSMContext):
     action = event.data.split(":", 1)[1]
     uid = event.from_user.id
     await future_register(uid)
-    if action == "id":
+    if action == "home":
+        await event.message.answer("◈ ВЫБЕРИ СВОЙ МАРШРУТ", reply_markup=future_keyboard())
+    elif action == "id":
         quests, friends = await future_stats(uid)
         level = min(quests // 3, 6)
         await event.message.answer(f"👤 FUTURE ID\nУровень {level+1}/7 · {FUTURE_LEVELS[level]}\nМиссий: {quests}\nПриглашённых: {friends}", reply_markup=future_keyboard())
@@ -695,6 +684,8 @@ async def future_action(event: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text="Спокойствие", callback_data="future:calm")],
             [InlineKeyboardButton(text="Уверенность", callback_data="future:confidence")],
             [InlineKeyboardButton(text="Отношения", callback_data="future:relations")],
+            [InlineKeyboardButton(text="Семья и род", callback_data="future:family"), InlineKeyboardButton(text="Страхи", callback_data="future:fear")],
+            [InlineKeyboardButton(text="На главную", callback_data="future:home")],
         ]))
     elif action in FUTURE_PRACTICES:
         await event.message.answer(FUTURE_PRACTICES[action], reply_markup=future_keyboard())
