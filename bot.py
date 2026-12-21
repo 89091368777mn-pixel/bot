@@ -13,7 +13,7 @@ import asyncio
 import logging
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import aiosqlite
@@ -55,8 +55,8 @@ if not BOT_TOKEN:
 # ===== Реальные услуги =====
 SERVICES = {
     "Первая встреча": {"price": 5000, "duration_min": 40},
-    "Массаж будущего": {"price": 10000, "duration_min": 75},
-    "Курс 4 сеанса": {"price": 30000, "duration_min": 75},
+    "Массаж будущего": {"price": 10000, "duration_min": 60},
+    "Курс 3 сеанса": {"price": 30000, "duration_min": 60},
 }
 
 # Ссылки и контакты
@@ -144,6 +144,8 @@ async def init_db():
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        await db.execute("""CREATE TABLE IF NOT EXISTS future_users (user_id INTEGER PRIMARY KEY, referrer INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+        await db.execute("""CREATE TABLE IF NOT EXISTS future_quests (user_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(user_id, day))""")
         await db.commit()
 
 
@@ -607,15 +609,50 @@ router = Router()
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
+    payload = (message.text or "").split(maxsplit=1)
+    ref = payload[1] if len(payload) > 1 else ""
+    await future_register(message.from_user.id, ref)
     await future_home(message, state)
 
 
 
 # ---------- FUTURE 2030 ----------
+async def future_register(uid, payload=""):
+    ref = None
+    if re.fullmatch(r"ref_[0-9]{1,18}", payload):
+        candidate = int(payload[4:])
+        if candidate != uid:
+            ref = candidate
+    async with aiosqlite.connect(DB_PATH) as db:
+        if ref is not None:
+            async with db.execute("SELECT 1 FROM future_users WHERE user_id=?", (ref,)) as cur:
+                if not await cur.fetchone():
+                    ref = None
+        await db.execute("INSERT OR IGNORE INTO future_users(user_id, referrer) VALUES (?,?)", (uid, ref))
+        await db.commit()
+
+
+async def future_stats(uid):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT COUNT(*) FROM future_quests WHERE user_id=?", (uid,)) as cur:
+            quests = (await cur.fetchone())[0]
+        async with db.execute("SELECT COUNT(*) FROM future_users WHERE referrer=?", (uid,)) as cur:
+            friends = (await cur.fetchone())[0]
+    return quests, friends
+
+
+FUTURE_LEVELS = ["Пробуждение", "Баланс", "Ритм", "Энергия", "Осознанность", "Гармония", "Будущее"]
+FUTURE_PRACTICES = {
+    "calm": "Я разрешаю себе не торопиться. Мне не нужно решать всё сразу. Я могу выбирать один посильный шаг, отдыхать и обращаться за поддержкой. Я замечаю опору под ногами и возвращаю внимание к настоящему.",
+    "confidence": "Моя ценность не зависит от идеального результата. Я могу ошибаться, учиться и двигаться в своём темпе. Я вправе говорить о своих потребностях и уважать границы других людей.",
+    "relations": "Я могу строить отношения на уважении, взаимности и свободе выбора. Мне не нужно заслуживать любовь отказом от себя. Я могу слышать другого человека и оставаться верным своим ценностям.",
+}
+
 def future_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⚡ Мой маршрут за 60 секунд", callback_data="future:map")],
         [InlineKeyboardButton(text="🎮 Future Quest", callback_data="future:quest"), InlineKeyboardButton(text="🎁 Пригласить друга", callback_data="future:share")],
+        [InlineKeyboardButton(text="👤 Future ID", callback_data="future:id"), InlineKeyboardButton(text="🌿 Нейрофабулы", callback_data="future:audio")],
         [InlineKeyboardButton(text="📅 Первая встреча · 5 000 ₽", url=DIKIDI_FIRST)],
         [InlineKeyboardButton(text="💎 Услуги и цены", callback_data="show_services")],
     ])
@@ -624,6 +661,7 @@ def future_keyboard():
 @router.message(Command("future"))
 async def future_home(message: Message, state: FSMContext):
     await state.clear()
+    await future_register(message.from_user.id)
     await message.answer("🌌 MASSAGE FUTURE • 2030\n\nТВОЁ ТЕЛО. ТВОЁ БУДУЩЕЕ.\n\nНайди свой следующий шаг к свободе движений.\nМихаил Новоселов · Сочи · практика с 2000 года", reply_markup=main_menu_kb())
     await message.answer("◈ ВЫБЕРИ СВОЙ МАРШРУТ", reply_markup=future_keyboard())
 
@@ -631,7 +669,21 @@ async def future_home(message: Message, state: FSMContext):
 async def future_action(event: CallbackQuery, state: FSMContext):
     await event.answer()
     action = event.data.split(":", 1)[1]
-    if action == "map":
+    uid = event.from_user.id
+    await future_register(uid)
+    if action == "id":
+        quests, friends = await future_stats(uid)
+        level = min(quests // 3, 6)
+        await event.message.answer(f"👤 FUTURE ID\nУровень {level+1}/7 · {FUTURE_LEVELS[level]}\\nМиссий: {quests}\\nПриглашённых: {friends}", reply_markup=future_keyboard())
+    elif action == "audio":
+        await event.message.answer("🌿 Нейрофабулы · текстовые практики для самостоятельного чтения. Не заменяют психологическую помощь.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Спокойствие", callback_data="future:calm")],
+            [InlineKeyboardButton(text="Уверенность", callback_data="future:confidence")],
+            [InlineKeyboardButton(text="Отношения", callback_data="future:relations")],
+        ]))
+    elif action in FUTURE_PRACTICES:
+        await event.message.answer(FUTURE_PRACTICES[action], reply_markup=future_keyboard())
+    elif action == "map":
         await event.message.answer("🧬 BODY MAP\nЧто сейчас важнее для вас? Это выбор цели, не медицинская диагностика.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="Шея и плечи", callback_data="future:neck"), InlineKeyboardButton(text="Спина", callback_data="future:back")],
             [InlineKeyboardButton(text="Отдых и расслабление", callback_data="future:rest")],
@@ -643,11 +695,17 @@ async def future_action(event: CallbackQuery, state: FSMContext):
     elif action == "quest":
         await event.message.answer("🎮 FUTURE QUEST · Миссия дня\n\nВыделите минуту для спокойного отдыха. Заметьте, как вы себя чувствуете, без оценок и давления.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✨ Миссия выполнена", callback_data="future:done")]]))
     elif action == "done":
-        await event.message.answer("🏅 Достижение: Пробуждение\nВы уделили время себе. Поделитесь бесплатной практикой с другом.", reply_markup=future_keyboard())
+        day = datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+        async with aiosqlite.connect(DB_PATH) as db:
+            cur = await db.execute("INSERT OR IGNORE INTO future_quests VALUES (?,?)", (uid, day))
+            added = cur.rowcount > 0
+            await db.commit()
+        quests, _ = await future_stats(uid)
+        await event.message.answer(("🏅 Миссия засчитана!" if added else "Сегодняшняя миссия уже засчитана.") + f"\\nВсего миссий: {quests}", reply_markup=future_keyboard())
     elif action == "share":
         from urllib.parse import urlencode
         me = await event.bot.get_me()
-        link = f"https://t.me/{me.username}?start=friend"
+        link = f"https://t.me/{me.username}?start=ref_{uid}"
         share = "https://t.me/share/url?" + urlencode({"url":link,"text":"Попробуй бесплатную практику Массаж будущего"})
         await event.message.answer("🎁 Подарите другу минуту заботы о себе.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Поделиться в Telegram", url=share)]]))
 
@@ -968,7 +1026,7 @@ async def start_booking(message: Message, state: FSMContext):
         "Выберите формат:\n\n"
         "• <b>Первая встреча</b> — лучший старт (5000 ₽)\n"
         "• <b>Массаж будущего</b> — полноценный сеанс\n"
-        "• <b>Курс 4 сеанса</b> — системная работа\n\n"
+        "• <b>Курс 3 сеанса</b> — системная работа\n\n"
         "Или сразу запишитесь через Dikidi 👇",
         parse_mode="HTML",
         reply_markup=services_kb(),
