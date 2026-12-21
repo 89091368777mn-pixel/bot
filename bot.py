@@ -649,7 +649,9 @@ async def future_admin(message: Message):
 
 
 def future_keyboard():
+    from aiogram.types import WebAppInfo
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✨ Открыть приложение", web_app=WebAppInfo(url="https://bot-production-2b57f6c1.up.railway.app"))],
         [InlineKeyboardButton(text="⚡ Подобрать свой маршрут", callback_data="future:map")],
         [InlineKeyboardButton(text="🎮 Future Quest", callback_data="future:quest"), InlineKeyboardButton(text="🎁 Другу", callback_data="future:share")],
         [InlineKeyboardButton(text="👤 Future ID", callback_data="future:id"), InlineKeyboardButton(text="🌿 Нейрофабулы", callback_data="future:audio")],
@@ -1469,10 +1471,8 @@ async def process_text(message: Message, state: FSMContext, text: str):
         await message.answer("Сейчас идёт запись. Ответьте текстом или нажмите «❌ Отмена».", reply_markup=cancel_kb())
         return
     lower = text.lower()
-    if any(w in lower for w in ["баня", "бани", "бизнес-бан", "сауна"]):
-        await business_banya(message, state)
-    elif any(w in lower for w in ["запис", "хочу", "запись"]):
-        await start_booking(message, state)
+    if any(w in lower for w in ["запис", "хочу", "запись"]):
+        await message.answer("Выберите удобное время в DIKIDI.", reply_markup=dikidi_kb())
     elif any(w in lower for w in ["упражнен", "шея", "плеч"]):
         await lead_magnet_exercises(message, state)
     elif any(w in lower for w in ["гайд", "бесплатн", "магнит", "признак"]):
@@ -1490,7 +1490,7 @@ async def process_text(message: Message, state: FSMContext, text: str):
     else:
         await message.answer(
             f"Понял: «{text}»\n\nИспользуйте меню или скажите:\n"
-            "• Хочу записаться · БАНЯ · 5 признаков · Упражнения · Сертификат · Отзывы",
+            "• Хочу записаться · 5 признаков · Упражнения · Сертификат · Отзывы",
             reply_markup=main_menu_kb(),
         )
 
@@ -1513,7 +1513,25 @@ async def main():
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
     logger.info("Бот «Массаж будущего» запускается...")
-    await dp.start_polling(bot)
+    from aiohttp import web
+    from pathlib import Path
+    import os
+    from aiogram.types import MenuButtonWebApp, WebAppInfo
+    app = web.Application()
+    async def miniapp(request):
+        return web.FileResponse(Path(__file__).resolve().parent / "miniapp" / "index.html", headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+    app.router.add_get("/", miniapp)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
+    try:
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="Future 2030", web_app=WebAppInfo(url="https://bot-production-2b57f6c1.up.railway.app")))
+    except Exception:
+        logger.warning("Could not configure Mini App menu")
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await runner.cleanup()
 
 
 if __name__ == "__main__":
