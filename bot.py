@@ -75,7 +75,7 @@ WORK_START_HOUR = 10
 WORK_END_HOUR = 20
 SLOT_STEP_MINUTES = 30
 
-DB_PATH = Path(__file__).parent / "bookings.db"
+DB_PATH = Path(os.getenv("BOT_DB_PATH", str(Path(__file__).parent / "bookings.db")))
 
 # ==================== ЛОГИРОВАНИЕ ====================
 
@@ -107,7 +107,10 @@ class CertStates(StatesGroup):
 # ==================== БАЗА ДАННЫХ ====================
 
 async def init_db():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("PRAGMA journal_mode=WAL")
+        await db.execute("PRAGMA busy_timeout=5000")
         await db.execute("""
             CREATE TABLE IF NOT EXISTS bookings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -648,6 +651,18 @@ FUTURE_PRACTICES = {
     "relations": "Я могу строить отношения на уважении, взаимности и свободе выбора. Мне не нужно заслуживать любовь отказом от себя. Я могу слышать другого человека и оставаться верным своим ценностям.",
 }
 
+@router.message(Command("future_admin"))
+async def future_admin(message: Message):
+    if not ADMIN_ID or str(message.from_user.id) != ADMIN_ID.strip() or message.chat.type != "private":
+        return
+    async with aiosqlite.connect(DB_PATH) as db:
+        values = []
+        for sql in ("SELECT COUNT(*) FROM future_users", "SELECT COUNT(*) FROM future_users WHERE referrer IS NOT NULL", "SELECT COUNT(*) FROM future_quests", "SELECT COUNT(DISTINCT user_id) FROM future_quests"):
+            async with db.execute(sql) as cur:
+                values.append((await cur.fetchone())[0])
+    await message.answer(f"ARCHANGEL OS\nПользователи: {values[0]}\nПришли по приглашениям: {values[1]}\nМиссии: {values[2]}\nУчастники миссий: {values[3]}\nЗаписи DIKIDI здесь не учитываются.")
+
+
 def future_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⚡ Мой маршрут за 60 секунд", callback_data="future:map")],
@@ -674,7 +689,7 @@ async def future_action(event: CallbackQuery, state: FSMContext):
     if action == "id":
         quests, friends = await future_stats(uid)
         level = min(quests // 3, 6)
-        await event.message.answer(f"👤 FUTURE ID\nУровень {level+1}/7 · {FUTURE_LEVELS[level]}\\nМиссий: {quests}\\nПриглашённых: {friends}", reply_markup=future_keyboard())
+        await event.message.answer(f"👤 FUTURE ID\nУровень {level+1}/7 · {FUTURE_LEVELS[level]}\nМиссий: {quests}\nПриглашённых: {friends}", reply_markup=future_keyboard())
     elif action == "audio":
         await event.message.answer("🌿 Нейрофабулы · текстовые практики для самостоятельного чтения. Не заменяют психологическую помощь.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="Спокойствие", callback_data="future:calm")],
@@ -701,7 +716,7 @@ async def future_action(event: CallbackQuery, state: FSMContext):
             added = cur.rowcount > 0
             await db.commit()
         quests, _ = await future_stats(uid)
-        await event.message.answer(("🏅 Миссия засчитана!" if added else "Сегодняшняя миссия уже засчитана.") + f"\\nВсего миссий: {quests}", reply_markup=future_keyboard())
+        await event.message.answer(("🏅 Миссия засчитана!" if added else "Сегодняшняя миссия уже засчитана.") + f"\nВсего миссий: {quests}", reply_markup=future_keyboard())
     elif action == "share":
         from urllib.parse import urlencode
         me = await event.bot.get_me()
