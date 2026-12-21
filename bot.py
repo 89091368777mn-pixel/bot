@@ -1,5 +1,5 @@
 """
-Telegram-бот «Массаж будущего» — Михаил Новосёлов, Сочи
+Telegram-бот «Массаж будущего» — Михаил Новоселов, Сочи
 Python + aiogram 3 + SQLite
 
 Воронка:
@@ -63,7 +63,7 @@ SERVICES = {
 WEBSITE = "https://massage-future-sochi.ru/"
 BANYA_PAGE = "https://massage-future-sochi.ru/page128410476.html"
 DIKIDI = "https://dikidi.ru/1237678"
-DIKIDI_FIRST = "https://dikidi.ru/1237678"  # Онлайн-запись (полная ссылка)
+DIKIDI_FIRST = "https://dkd.su/1237678/s/22603980"  # Онлайн-запись (полная ссылка)
 ADDRESS = "ул. Несебрская, 4, центр Сочи"
 PHONE = "+7 (999) 656-12-34"
 REVIEW_2GIS = "https://2gis.ru/sochi/geo/70000001094480075"
@@ -515,6 +515,7 @@ async def get_free_slots(date: str, duration_min: int) -> list[str]:
 
 def main_menu_kb() -> ReplyKeyboardMarkup:
     builder = ReplyKeyboardBuilder()
+    builder.row(KeyboardButton(text="🌌 Future 2030"))
     builder.row(KeyboardButton(text="📅 Записаться"))
     builder.row(
         KeyboardButton(text="🎁 5 признаков"),
@@ -606,18 +607,49 @@ router = Router()
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
-    name = message.from_user.first_name or "друг"
+    await future_home(message, state)
 
-    text = (
-        f"👋 Привет, {name}!\n\n"
-        "Я бот Михаила Новосёлова — автора метода <b>«Массаж будущего»</b> в Сочи.\n\n"
-        "Здесь можно:\n"
-        "• Получить <b>бесплатные гайды</b> по снятию напряжения\n"
-        "• Узнать обо мне и методе\n"
-        "• Посмотреть услуги и записаться\n\n"
-        "С чего начнём?"
-    )
-    await message.answer(text, parse_mode="HTML", reply_markup=main_menu_kb())
+
+
+# ---------- FUTURE 2030 ----------
+def future_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⚡ Мой маршрут за 60 секунд", callback_data="future:map")],
+        [InlineKeyboardButton(text="🎮 Future Quest", callback_data="future:quest"), InlineKeyboardButton(text="🎁 Пригласить друга", callback_data="future:share")],
+        [InlineKeyboardButton(text="📅 Первая встреча · 5 000 ₽", url=DIKIDI_FIRST)],
+        [InlineKeyboardButton(text="💎 Услуги и цены", callback_data="show_services")],
+    ])
+
+@router.message(F.text == "🌌 Future 2030")
+@router.message(Command("future"))
+async def future_home(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("🌌 MASSAGE FUTURE • 2030\n\nТВОЁ ТЕЛО. ТВОЁ БУДУЩЕЕ.\n\nНайди свой следующий шаг к свободе движений.\nМихаил Новоселов · Сочи · практика с 2000 года", reply_markup=main_menu_kb())
+    await message.answer("◈ ВЫБЕРИ СВОЙ МАРШРУТ", reply_markup=future_keyboard())
+
+@router.callback_query(F.data.startswith("future:"))
+async def future_action(event: CallbackQuery, state: FSMContext):
+    await event.answer()
+    action = event.data.split(":", 1)[1]
+    if action == "map":
+        await event.message.answer("🧬 BODY MAP\nЧто сейчас важнее для вас? Это выбор цели, не медицинская диагностика.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Шея и плечи", callback_data="future:neck"), InlineKeyboardButton(text="Спина", callback_data="future:back")],
+            [InlineKeyboardButton(text="Отдых и расслабление", callback_data="future:rest")],
+            [InlineKeyboardButton(text="Восстановление после спорта", callback_data="future:sport")],
+        ]))
+    elif action in {"neck", "back", "rest", "sport"}:
+        tips = {"neck":"Устройтесь удобно, расслабьте плечи и сделайте несколько спокойных выдохов.", "back":"Смените положение тела, если это комфортно, и отдохните.", "rest":"Выделите минуту тишины и дышите в привычном ритме.", "sport":"Запланируйте отдых и восстановление между нагрузками."}
+        await event.message.answer("◈ ВАШ СЛЕДУЮЩИЙ ШАГ\n\n"+tips[action]+"\n\nНа первой встрече Михаил поможет подобрать индивидуальный формат работы. При новой сильной боли, травме или онемении обратитесь к врачу.", reply_markup=future_keyboard())
+    elif action == "quest":
+        await event.message.answer("🎮 FUTURE QUEST · Миссия дня\n\nВыделите минуту для спокойного отдыха. Заметьте, как вы себя чувствуете, без оценок и давления.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✨ Миссия выполнена", callback_data="future:done")]]))
+    elif action == "done":
+        await event.message.answer("🏅 Достижение: Пробуждение\nВы уделили время себе. Поделитесь бесплатной практикой с другом.", reply_markup=future_keyboard())
+    elif action == "share":
+        from urllib.parse import urlencode
+        me = await event.bot.get_me()
+        link = f"https://t.me/{me.username}?start=friend"
+        share = "https://t.me/share/url?" + urlencode({"url":link,"text":"Попробуй бесплатную практику Массаж будущего"})
+        await event.message.answer("🎁 Подарите другу минуту заботы о себе.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Поделиться в Telegram", url=share)]]))
 
 
 # ---------- Лид-магниты ----------
@@ -715,7 +747,7 @@ async def lead_magnet_exercises(message: Message, state: FSMContext):
 async def about_me(message: Message, state: FSMContext):
     await state.clear()
     text = (
-        "👤 <b>Михаил Новосёлов</b>\n"
+        "👤 <b>Михаил Новоселов</b>\n"
         "Массажист и кинезиолог · Автор метода «Массаж будущего»\n\n"
         "• Практика с <b>2000 года</b>\n"
         "• Более <b>10 000 сеансов</b>\n"
@@ -830,7 +862,7 @@ async def gift_certificate(message: Message, state: FSMContext):
         "В сертификате:\n"
         "• Имя получателя · вид массажа · число сеансов\n"
         "• Срок действия · контакты для записи\n\n"
-        f"Массажист: <b>Новосёлов Михаил Сергеевич</b>\n"
+        f"Массажист: <b>Новоселов Михаил Сергеевич</b>\n"
         f"📞 {PHONE}\n"
         f"📍 {ADDRESS}"
     )
